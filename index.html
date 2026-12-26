@@ -6,7 +6,7 @@
   <title>Ruta 265 – Menú Digital</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
-    :root { --bg:#14110f; --card:#1f1a17; --ink:#f7f2eb; --muted:#c8bdb0; --accent:#e09f24; --line:#352c26; --wa:#25D366; }
+    :root { --bg:#14110f; --card:#1f1a17; --ink:#f7f2eb; --muted:#c8bdb0; --accent:#e09f24; --line:#352c26; --wa:#25D366; --danger:#c94a38; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); }
     header { position:sticky; top:0; z-index:10; background:rgba(20,17,15,.95); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:14px 16px; }
@@ -19,7 +19,8 @@
     button { background:var(--card); color:var(--ink); padding:8px 12px; cursor:pointer; font-size:.85rem; display:inline-flex; align-items:center; gap:6px; }
     button.primary { background:var(--accent); color:#14110f; font-weight:700; border:none; }
     button.wa-btn { background:var(--wa); color:#0b1a10; font-weight:700; border:none; }
-    main { max-width:740px; margin:0 auto; padding:16px; padding-bottom:96px; }
+    button.danger { background:transparent; color:#ffb4a8; border-color:#6b2e26; padding:6px 10px; font-size:.8rem; }
+    main { max-width:740px; margin:0 auto; padding:16px; padding-bottom:112px; }
     .cats { display:flex; gap:8px; overflow-x:auto; padding-bottom:8px; margin-bottom:12px; }
     .cat { white-space:nowrap; }
     .cat.active { background:var(--accent); color:#14110f; font-weight:700; border-color:var(--accent); }
@@ -34,8 +35,10 @@
     .sheet { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; width:100%; max-width:420px; max-height:90vh; overflow-y:auto; }
     .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
     #qrcode { display:flex; justify-content:center; background:#fff; padding:14px; border-radius:12px; margin:12px 0; }
-    .cart-bar { position:fixed; left:16px; right:16px; bottom:12px; max-width:708px; margin:0 auto; background:var(--accent); color:#14110f; border-radius:14px; padding:12px 14px; display:none; justify-content:space-between; align-items:center; font-weight:700; z-index:20; }
+    .cart-bar { position:fixed; left:16px; right:16px; bottom:12px; max-width:708px; margin:0 auto; background:var(--accent); color:#14110f; border-radius:14px; padding:12px 14px; display:none; justify-content:space-between; align-items:center; gap:8px; font-weight:700; z-index:20; }
     .cart-bar.show { display:flex; }
+    .cart-item { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; border-bottom:1px solid var(--line); padding:10px 0; }
+    .cart-item:last-child { border-bottom:none; }
   </style>
 </head>
 <body>
@@ -75,7 +78,9 @@
 </main>
 
 <div class="cart-bar" id="cartBar">
-  <span id="cartSummary">0 productos</span>
+  <button id="openCartBtn" style="background:transparent;border:none;color:#14110f;padding:0;font-weight:700;text-decoration:underline;">
+    <span id="cartSummary">0 productos</span>
+  </button>
   <button id="sendOrderBtn" style="background:#14110f;color:#fff;">Encargar por WhatsApp</button>
 </div>
 
@@ -95,6 +100,20 @@
   </div>
 </div>
 
+<!-- Modal carrito para quitar productos -->
+<div class="modal" id="cartModal">
+  <div class="sheet">
+    <h3 style="margin-top:0;">Tu pedido</h3>
+    <div id="cartItems"></div>
+    <div id="cartTotalModal" style="font-weight:700;color:var(--accent);margin-top:10px;"></div>
+    <div class="row">
+      <button class="primary" id="modalSendOrderBtn">Encargar por WhatsApp</button>
+      <button class="danger" id="clearCartBtn">Vaciar</button>
+      <button onclick="closeModals()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal QR -->
 <div class="modal" id="qrModal">
   <div class="sheet" style="text-align:center;">
@@ -105,7 +124,6 @@
 </div>
 
 <script>
-  // Tus 2 enlaces CSV publicados desde Google Sheets
   const MENU_CSV_URL   = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSuw143OaIrd7ltLJ0W8dQDwyxF1WcQZuOegDqESBkot9qRrjN-upreCAW-xWzGNEvfPtYo4hCGVWpR/pub?gid=0&single=true&output=csv";
   const CONFIG_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSuw143OaIrd7ltLJ0W8dQDwyxF1WcQZuOegDqESBkot9qRrjN-upreCAW-xWzGNEvfPtYo4hCGVWpR/pub?gid=2030799540&single=true&output=csv";
 
@@ -121,7 +139,6 @@
     customizingItem = null;
   }
 
-  // Parser CSV simple que soporta comillas
   function parseCSV(text) {
     const rows = [];
     let row = [], val = "", inQuotes = false;
@@ -241,18 +258,61 @@
     renderCartBar();
   };
 
+  window.removeCartItem = (index) => {
+    cart.splice(index, 1);
+    renderCartBar();
+    renderCartModal();
+    if (!cart.length) closeModals();
+  };
+
+  function renderCartModal() {
+    const box = document.getElementById("cartItems");
+    const totalEl = document.getElementById("cartTotalModal");
+    if (!cart.length) {
+      box.innerHTML = `<div class="desc">Tu pedido está vacío.</div>`;
+      totalEl.textContent = "";
+      return;
+    }
+    box.innerHTML = cart.map((c, idx) => `
+      <div class="cart-item">
+        <div>
+          <div class="name">1x ${c.name} · ${fmt(c.unitPrice)}</div>
+          ${c.note ? `<div class="desc">Nota: ${c.note}</div>` : ""}
+        </div>
+        <button class="danger" onclick="removeCartItem(${idx})">Quitar</button>
+      </div>
+    `).join("");
+    const total = cart.reduce((s, x) => s + x.unitPrice, 0);
+    totalEl.textContent = `Total estimado: ${fmt(total)}`;
+  }
+
+  document.getElementById("openCartBtn").onclick = () => {
+    renderCartModal();
+    document.getElementById("cartModal").classList.add("open");
+  };
+
+  document.getElementById("clearCartBtn").onclick = () => {
+    cart = [];
+    renderCartBar();
+    closeModals();
+  };
+
   function renderCartBar() {
     const bar = document.getElementById("cartBar");
     const btn = document.getElementById("sendOrderBtn");
+    const modalBtn = document.getElementById("modalSendOrderBtn");
     if (!cart.length) { bar.classList.remove("show"); return; }
     const total = cart.reduce((s, x) => s + x.unitPrice, 0);
-    document.getElementById("cartSummary").textContent = `${cart.length} prod. · ${fmt(total)}`;
+    document.getElementById("cartSummary").textContent = `Ver pedido (${cart.length}) · ${fmt(total)}`;
     const ready = config.whatsapp_activo && config.whatsapp_phone.length >= 8;
-    btn.textContent = ready ? "Encargar por WhatsApp" : "WhatsApp por activar";
+    const label = ready ? "Encargar por WhatsApp" : "WhatsApp por activar";
+    btn.textContent = label;
+    modalBtn.textContent = label;
     bar.classList.add("show");
   }
 
-  document.getElementById("sendOrderBtn").onclick = () => {
+  function sendWhatsAppOrder() {
+    if (!cart.length) return;
     if (!config.whatsapp_activo || config.whatsapp_phone.length < 8) {
       return alert("El WhatsApp de pedidos aún no está activado en el local.");
     }
@@ -264,7 +324,10 @@
       `Hola Ruta 265! Quiero encargar (solo local / retiro, sin delivery):\n${lines.join("\n")}\nTotal estimado: ${fmt(total)}`
     );
     window.open(`https://wa.me/${config.whatsapp_phone}?text=${txt}`, "_blank");
-  };
+  }
+
+  document.getElementById("sendOrderBtn").onclick = sendWhatsAppOrder;
+  document.getElementById("modalSendOrderBtn").onclick = sendWhatsAppOrder;
 
   document.getElementById("shareWaBtn").onclick = () => {
     const msg = encodeURIComponent(`Mira el menú de Ruta 265 (sin delivery): ${location.href}`);
